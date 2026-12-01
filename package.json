@@ -18,7 +18,7 @@
     "oxlint": "^1.90.0",
     "sass": "^1.108.2",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4",
+    "vite": "^8.4.0",
     "vite-plugin-singlefile": "^2.3.4"
   },
   "engines": {
