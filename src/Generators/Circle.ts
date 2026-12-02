@@ -56,7 +56,7 @@ export class Circle implements GeneratorInterface2D, ControlAwareInterface {
 
 	private widthControl: Control<HTMLInputElement>;
 	private heightControl: Control<HTMLInputElement>;
-	private forceCircleControl: Control<HTMLInputElement>;
+	private shapeControlElm = document.createElement("select");
 
 	constructor(
 		private width: number,
@@ -90,7 +90,7 @@ export class Circle implements GeneratorInterface2D, ControlAwareInterface {
 			this.triggerChange("width");
 		});
 
-		this.heightControl = makeInputControl("Shape", "height", "number", this.height, () => {
+		this.heightControl = makeInputControl("Shape", "Height", "number", this.height, () => {
 			if (this.force) {
 				this.widthControl.element.value = this.heightControl.element.value;
 				this.width = parseInt(this.heightControl.element.value, 10);
@@ -100,18 +100,23 @@ export class Circle implements GeneratorInterface2D, ControlAwareInterface {
 			this.triggerChange("height");
 		});
 
-		this.forceCircleControl = makeInputControl("Shape", "Force Circle", "checkbox", "1", () => {
-			// this.heightControl.element.value = this.widthControl.element.value;
-			this.force = this.forceCircleControl.element.checked;
-
-			// There's gotta be a cleaner way to do this, but this works for now avoiding recursive event calls
-			this.height = this.width;
-			this.heightControl.element.value = this.widthControl.element.value;
-
+		for (const shape of ["Circle", "Oval"]) {
+			const option = document.createElement("option");
+			option.value = shape;
+			option.innerText = shape;
+			this.shapeControlElm.appendChild(option);
+		}
+		this.shapeControlElm.value = this.force ? "Circle" : "Oval";
+		this.shapeControlElm.addEventListener("change", () => {
+			this.width = parseInt(this.widthControl.element.value, 10);
+			this.force = this.shapeControlElm.value === "Circle";
+			if (this.force) {
+				this.height = this.width;
+				this.heightControl.element.value = this.widthControl.element.value;
+			}
 			this.triggerChange("force");
+			this.shapeControlElm.focus();
 		});
-
-		this.forceCircleControl.element.checked = this.force;
 	}
 
 	private triggerChange(event: string): void {
@@ -128,9 +133,9 @@ export class Circle implements GeneratorInterface2D, ControlAwareInterface {
 
 	public getControls(): Control[] {
 		return [
-			this.forceCircleControl,
-			this.widthControl,
-			this.heightControl,
+			{ element: this.shapeControlElm, label: "Shape", group: "Shape" },
+			{ ...this.widthControl, label: this.force ? "Diameter" : "Width" },
+			...(!this.force ? [this.heightControl] : []),
 			{ element: this.circleModeControlElm, label: "border", group: "Render" },
 		];
 	}

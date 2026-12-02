@@ -123,7 +123,10 @@ export class MainController {
 
 		const circle = new Circle(w, h, circleState.get("mode"), circleState.get("force"));
 		this.generator = circle;
-		this.generator.changeEmitter.add(() => {
+		this.generator.changeEmitter.add((e) => {
+			if (e.event === "force") {
+				this.renderControls();
+			}
 			this.render();
 		});
 		this.renderer.changeEmitter.add(() => {
