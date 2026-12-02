@@ -69,6 +69,7 @@ export class Oval implements GeneratorInterface2D {
 
 	protected getModeOption(): GeneratorOption {
 		return {
+			id: "mode",
 			type: "choice",
 			control: "select",
 			group: "Render",
@@ -87,6 +88,7 @@ export class Oval implements GeneratorInterface2D {
 	public getOptions(): GeneratorOption[] {
 		return [
 			{
+				id: "width",
 				type: "number",
 				control: "input",
 				group: "Shape",
@@ -96,6 +98,7 @@ export class Oval implements GeneratorInterface2D {
 				onChange: (value) => this.setDimensions(value, this.height),
 			},
 			{
+				id: "height",
 				type: "number",
 				control: "input",
 				group: "Shape",

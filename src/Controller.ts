@@ -10,12 +10,14 @@ import { SvgRenderer } from "./Renderers/SvgRenderer";
 import { RendererInterface } from "./Renderers/RendererInterface";
 import { Circle } from "./Generators/Circle";
 import { Oval, OvalModes } from "./Generators/Oval";
+import { Polygon } from "./Generators/Polygon";
 import { StateHandler } from "./State";
 
 export interface Control<T extends HTMLElement = HTMLElement> {
 	element: T;
 	label: string | null;
 	group: string;
+	output?: HTMLOutputElement;
 }
 
 export interface ControlAwareInterface {
@@ -101,6 +103,13 @@ export class MainController {
 
 	private pendingOptionChanges = new Set<() => void>();
 
+	private pendingOptionInputs = new Set<HTMLInputElement>();
+
+	private optionInputs = new Map<
+		string,
+		{ input: HTMLInputElement; output?: HTMLOutputElement }
+	>();
+
 	private renderer: RendererInterface;
 
 	constructor(
@@ -128,6 +137,11 @@ export class MainController {
 			width: circleState.get("width"),
 			height: circleState.get("height"),
 		});
+		const polygonState = this.stateMananger.get("polygon", {
+			sides: 3,
+			sideLength: 10,
+			rotation: 0,
+		});
 		const shapeState = this.stateMananger.get("shape", {
 			type: circleState.get("force") ? "Circle" : "Oval",
 		});
@@ -137,6 +151,11 @@ export class MainController {
 			ovalState.get("width"),
 			ovalState.get("height"),
 			ovalState.get("mode"),
+		);
+		const polygon = new Polygon(
+			polygonState.get("sides"),
+			polygonState.get("sideLength"),
+			polygonState.get("rotation"),
 		);
 		const generators: Record<string, { generator: GeneratorInterface2D; reset: () => void }> = {
 			Circle: {
@@ -153,6 +172,10 @@ export class MainController {
 					ovalState.set("height", 5);
 				},
 			},
+			Polygon: {
+				generator: polygon,
+				reset: () => polygonState.set("sideLength", 5),
+			},
 		};
 
 		circle.changeEmitter.add((state) => {
@@ -165,6 +188,11 @@ export class MainController {
 			ovalState.set("width", state.width);
 			ovalState.set("height", state.height);
 		});
+		polygon.changeEmitter.add((state) => {
+			polygonState.set("sides", state.sides);
+			polygonState.set("sideLength", state.sideLength);
+			polygonState.set("rotation", state.rotation);
+		});
 
 		for (const [name, { generator }] of Object.entries(generators)) {
 			const option = document.createElement("option");
@@ -173,6 +201,7 @@ export class MainController {
 			this.shapeControlElm.appendChild(option);
 			generator.changeEmitter.add(() => {
 				if (this.generator === generator) {
+					this.updateOptionInputs();
 					this.render();
 				}
 			});
@@ -284,6 +313,7 @@ export class MainController {
 
 	private renderControls() {
 		this.controls.innerHTML = "";
+		this.optionInputs.clear();
 
 		const controlGroups: { [key: string]: Control[] } = {
 			Shape: [{ element: this.shapeControlElm, label: "Shape", group: "Shape" }],
@@ -322,6 +352,7 @@ export class MainController {
 				}
 
 				labelElm.appendChild(c.element);
+				if (c.output) labelElm.appendChild(c.output);
 			}
 
 			this.controls.appendChild(groupElm);
@@ -344,28 +375,57 @@ export class MainController {
 
 		const input = document.createElement("input");
 		input.type = option.control === "slider" ? "range" : "number";
-		input.value = String(option.value);
 		if (option.min !== undefined) input.min = String(option.min);
 		if (option.max !== undefined) input.max = String(option.max);
 		if (option.step !== undefined) input.step = String(option.step);
+		input.value = String(option.value);
+		input.setAttribute("aria-label", option.label);
+		const output = option.showValue ? document.createElement("output") : undefined;
+		if (output) output.value = this.formatOptionValue(option.value);
+		this.optionInputs.set(option.id, { input, output });
 
 		let timeout: ReturnType<typeof setTimeout>;
 		const flush = () => {
 			clearTimeout(timeout);
 			this.pendingOptionChanges.delete(flush);
+			this.pendingOptionInputs.delete(input);
 			if (input.value !== "" && input.validity.valid) {
 				option.onChange(Number(input.value));
 			}
 		};
 		const handler = () => {
+			if (output) output.value = this.formatOptionValue(Number(input.value));
 			clearTimeout(timeout);
 			this.pendingOptionChanges.add(flush);
+			this.pendingOptionInputs.add(input);
 			timeout = setTimeout(flush, 50);
 		};
 		input.addEventListener("change", handler);
 		input.addEventListener("keyup", handler);
 		input.addEventListener("input", handler);
-		return { element: input, group: option.group, label: option.label };
+		return { element: input, group: option.group, label: option.label, output };
+	}
+
+	private updateOptionInputs(): void {
+		for (const option of this.generator.getOptions()) {
+			if (option.type !== "number") continue;
+			const control = this.optionInputs.get(option.id);
+			if (!control) continue;
+			if (option.min !== undefined) control.input.min = String(option.min);
+			if (option.max !== undefined) control.input.max = String(option.max);
+			if (option.step !== undefined) control.input.step = String(option.step);
+			if (
+				control.input !== document.activeElement &&
+				!this.pendingOptionInputs.has(control.input)
+			) {
+				control.input.value = String(option.value);
+				if (control.output) control.output.value = this.formatOptionValue(option.value);
+			}
+		}
+	}
+
+	private formatOptionValue(value: number): string {
+		return String(Math.round(value * 100) / 100);
 	}
 
 	private render() {

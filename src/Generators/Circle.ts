@@ -9,6 +9,7 @@ export class Circle extends Oval {
 	public getOptions(): GeneratorOption[] {
 		return [
 			{
+				id: "diameter",
 				type: "number",
 				control: "input",
 				group: "Shape",

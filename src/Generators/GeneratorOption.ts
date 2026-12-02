@@ -1,4 +1,5 @@
 interface GeneratorOptionBase {
+	id: string;
 	group: string;
 	label: string;
 }
@@ -6,7 +7,8 @@ interface GeneratorOptionBase {
 interface NumberOption extends GeneratorOptionBase {
 	type: "number";
 	value: number;
-	step?: number;
+	step?: number | "any";
+	showValue?: boolean;
 	onChange: (value: number) => void;
 }
 
