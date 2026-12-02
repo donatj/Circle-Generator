@@ -6,7 +6,7 @@ import {
 	InfoControl,
 	makeButtonControl,
 	makeInputControl,
-} from "../Controller";
+} from "../ControlsRenderer";
 import { EventEmitter } from "../EventEmitter";
 import { xor } from "../Math";
 import { svgToCanvas, triggerDownload } from "../Utils";

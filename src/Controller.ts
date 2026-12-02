@@ -5,7 +5,7 @@ This notice may not be removed or altered from any source distribution.
 */
 
 import { GeneratorInterface2D } from "./Generators/GeneratorInterface2D";
-import { GeneratorOption } from "./Generators/GeneratorOption";
+import { ControlsRenderer } from "./ControlsRenderer";
 import { SvgRenderer } from "./Renderers/SvgRenderer";
 import { RendererInterface } from "./Renderers/RendererInterface";
 import { Circle } from "./Generators/Circle";
@@ -13,107 +13,17 @@ import { Oval, OvalModes } from "./Generators/Oval";
 import { Polygon } from "./Generators/Polygon";
 import { StateHandler } from "./State";
 
-export interface Control<T extends HTMLElement = HTMLElement> {
-	element: T;
-	label: string | null;
-	group: string;
-	output?: HTMLOutputElement;
-}
-
-export interface ControlAwareInterface {
-	getControls(): Control[];
-}
-
-export function isControlAwareInterface(o: any): o is ControlAwareInterface {
-	return o && typeof o.getControls === "function";
-}
-
-export class InfoControl implements Control<HTMLOutputElement> {
-	public element: HTMLOutputElement = document.createElement("output");
-
-	constructor(
-		public group: string,
-		public label: string | null,
-	) {}
-
-	public setValue(value: string) {
-		this.element.value = value;
-	}
-}
-
-export function makeButtonControl(
-	group: string,
-	label: string | null,
-	text: string,
-	onClick: (e: MouseEvent) => void,
-): Control<HTMLButtonElement> {
-	const button = document.createElement("button");
-	button.innerText = text;
-
-	button.addEventListener("click", onClick);
-
-	return {
-		element: button,
-		label,
-		group,
-	};
-}
-
-export function makeInputControl(
-	group: string,
-	label: string | null,
-	type: string,
-	value: string | number,
-	onAlter: (val: string) => void,
-	attributes?: Partial<HTMLInputElement>,
-): Control<HTMLInputElement> {
-	const controlElm = document.createElement("input");
-
-	if (attributes) {
-		Object.assign(controlElm, attributes);
-	}
-
-	controlElm.type = type;
-	controlElm.value = `${value}`;
-
-	let timeout: ReturnType<typeof setTimeout>;
-	const handler = () => {
-		clearTimeout(timeout);
-		timeout = setTimeout(() => {
-			onAlter(controlElm.value);
-		}, 50);
-	};
-	controlElm.addEventListener("change", handler);
-	controlElm.addEventListener("keyup", handler);
-	controlElm.addEventListener("input", handler);
-
-	return {
-		label,
-		group,
-		element: controlElm,
-	};
-}
-
 export class MainController {
 	private stateMananger = new StateHandler();
 
 	private generator: GeneratorInterface2D;
 
-	private shapeControlElm = document.createElement("select");
-
-	private pendingOptionChanges = new Set<() => void>();
-
-	private pendingOptionInputs = new Set<HTMLInputElement>();
-
-	private optionInputs = new Map<
-		string,
-		{ input: HTMLInputElement; output?: HTMLOutputElement }
-	>();
+	private controlsRenderer: ControlsRenderer;
 
 	private renderer: RendererInterface;
 
 	constructor(
-		private controls: HTMLElement,
+		controls: HTMLElement,
 		private result: HTMLElement,
 	) {
 		const svgState = this.stateMananger.get("svgRenderer", {
@@ -194,32 +104,29 @@ export class MainController {
 			polygonState.set("rotation", state.rotation);
 		});
 
-		for (const [name, { generator }] of Object.entries(generators)) {
-			const option = document.createElement("option");
-			option.value = name;
-			option.innerText = name;
-			this.shapeControlElm.appendChild(option);
+		let selectedShape = generators[shapeState.get("type")] ? shapeState.get("type") : "Circle";
+		this.generator = generators[selectedShape].generator;
+		this.controlsRenderer = new ControlsRenderer(
+			controls,
+			Object.keys(generators),
+			selectedShape,
+			(shape) => {
+				selectedShape = shape;
+				this.generator = generators[shape].generator;
+				shapeState.set("type", shape);
+				this.controlsRenderer.render(this.generator, this.renderer);
+				this.render();
+			},
+		);
+
+		for (const { generator } of Object.values(generators)) {
 			generator.changeEmitter.add(() => {
 				if (this.generator === generator) {
-					this.updateOptionInputs();
+					this.controlsRenderer.updateOptions(generator);
 					this.render();
 				}
 			});
 		}
-		this.shapeControlElm.value = generators[shapeState.get("type")]
-			? shapeState.get("type")
-			: "Circle";
-		this.generator = generators[this.shapeControlElm.value].generator;
-		this.shapeControlElm.addEventListener("change", () => {
-			for (const flush of this.pendingOptionChanges) {
-				flush();
-			}
-			this.generator = generators[this.shapeControlElm.value].generator;
-			shapeState.set("type", this.shapeControlElm.value);
-			this.renderControls();
-			this.render();
-			this.shapeControlElm.focus();
-		});
 		this.renderer.changeEmitter.add(() => {
 			this.render();
 		});
@@ -254,10 +161,10 @@ export class MainController {
 
 			dlg.addEventListener("close", () => {
 				if (dlg.returnValue === "yes") {
-					this.renderControls();
+					this.controlsRenderer.render(this.generator, this.renderer);
 					this.render();
 				} else {
-					generators[this.shapeControlElm.value].reset();
+					generators[selectedShape].reset();
 					window.location.reload();
 				}
 			});
@@ -267,7 +174,7 @@ export class MainController {
 			return;
 		}
 
-		this.renderControls();
+		this.controlsRenderer.render(this.generator, this.renderer);
 		this.render();
 
 		this.makeResultDraggable();
@@ -309,123 +216,6 @@ export class MainController {
 
 		el.addEventListener("pointerup", endDrag);
 		el.addEventListener("pointercancel", endDrag);
-	}
-
-	private renderControls() {
-		this.controls.innerHTML = "";
-		this.optionInputs.clear();
-
-		const controlGroups: { [key: string]: Control[] } = {
-			Shape: [{ element: this.shapeControlElm, label: "Shape", group: "Shape" }],
-		};
-
-		const generatorControls = this.generator
-			.getOptions()
-			.map((option) => this.makeOptionControl(option));
-		const rendererControls = isControlAwareInterface(this.renderer)
-			? this.renderer.getControls()
-			: [];
-		for (const c of [...generatorControls, ...rendererControls]) {
-			if (!controlGroups[c.group]) {
-				controlGroups[c.group] = [];
-			}
-
-			controlGroups[c.group].push(c);
-		}
-
-		for (const group in controlGroups) {
-			if (!controlGroups.hasOwnProperty(group)) {
-				continue;
-			}
-
-			const groupElm = document.createElement("fieldset");
-			const legend = document.createElement("legend");
-			legend.innerText = group;
-			groupElm.appendChild(legend);
-
-			for (const c of controlGroups[group]) {
-				const labelElm = document.createElement("label");
-				groupElm.appendChild(labelElm);
-
-				if (c.label) {
-					labelElm.innerText = c.label;
-				}
-
-				labelElm.appendChild(c.element);
-				if (c.output) labelElm.appendChild(c.output);
-			}
-
-			this.controls.appendChild(groupElm);
-		}
-	}
-
-	private makeOptionControl(option: GeneratorOption): Control {
-		if (option.type === "choice") {
-			const select = document.createElement("select");
-			for (const value of option.choices) {
-				const choice = document.createElement("option");
-				choice.value = value;
-				choice.innerText = value;
-				select.appendChild(choice);
-			}
-			select.value = option.value;
-			select.addEventListener("change", () => option.onChange(select.value));
-			return { element: select, group: option.group, label: option.label };
-		}
-
-		const input = document.createElement("input");
-		input.type = option.control === "slider" ? "range" : "number";
-		if (option.min !== undefined) input.min = String(option.min);
-		if (option.max !== undefined) input.max = String(option.max);
-		if (option.step !== undefined) input.step = String(option.step);
-		input.value = String(option.value);
-		input.setAttribute("aria-label", option.label);
-		const output = option.showValue ? document.createElement("output") : undefined;
-		if (output) output.value = this.formatOptionValue(option.value);
-		this.optionInputs.set(option.id, { input, output });
-
-		let timeout: ReturnType<typeof setTimeout>;
-		const flush = () => {
-			clearTimeout(timeout);
-			this.pendingOptionChanges.delete(flush);
-			this.pendingOptionInputs.delete(input);
-			if (input.value !== "" && input.validity.valid) {
-				option.onChange(Number(input.value));
-			}
-		};
-		const handler = () => {
-			if (output) output.value = this.formatOptionValue(Number(input.value));
-			clearTimeout(timeout);
-			this.pendingOptionChanges.add(flush);
-			this.pendingOptionInputs.add(input);
-			timeout = setTimeout(flush, 50);
-		};
-		input.addEventListener("change", handler);
-		input.addEventListener("keyup", handler);
-		input.addEventListener("input", handler);
-		return { element: input, group: option.group, label: option.label, output };
-	}
-
-	private updateOptionInputs(): void {
-		for (const option of this.generator.getOptions()) {
-			if (option.type !== "number") continue;
-			const control = this.optionInputs.get(option.id);
-			if (!control) continue;
-			if (option.min !== undefined) control.input.min = String(option.min);
-			if (option.max !== undefined) control.input.max = String(option.max);
-			if (option.step !== undefined) control.input.step = String(option.step);
-			if (
-				control.input !== document.activeElement &&
-				!this.pendingOptionInputs.has(control.input)
-			) {
-				control.input.value = String(option.value);
-				if (control.output) control.output.value = this.formatOptionValue(option.value);
-			}
-		}
-	}
-
-	private formatOptionValue(value: number): string {
-		return String(Math.round(value * 100) / 100);
 	}
 
 	private render() {
