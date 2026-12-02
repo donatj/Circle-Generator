@@ -7,7 +7,8 @@ This notice may not be removed or altered from any source distribution.
 import { GeneratorInterface2D } from "./Generators/GeneratorInterface2D";
 import { SvgRenderer } from "./Renderers/SvgRenderer";
 import { RendererInterface } from "./Renderers/RendererInterface";
-import { Circle, CircleModes } from "./Generators/Circle";
+import { Circle } from "./Generators/Circle";
+import { Oval, OvalModes } from "./Generators/Oval";
 import { StateHandler } from "./State";
 
 export interface Control<T extends HTMLElement = HTMLElement> {
@@ -95,6 +96,8 @@ export class MainController {
 
 	private generator: GeneratorInterface2D;
 
+	private shapeControlElm = document.createElement("select");
+
 	private renderer: RendererInterface;
 
 	constructor(
@@ -112,33 +115,83 @@ export class MainController {
 		});
 
 		const circleState = this.stateMananger.get("circle", {
-			mode: CircleModes.thick,
+			mode: OvalModes.thick,
 			width: 13,
 			height: 13,
 			force: true,
 		});
+		const ovalState = this.stateMananger.get("oval", {
+			mode: circleState.get("mode"),
+			width: circleState.get("width"),
+			height: circleState.get("height"),
+		});
+		const shapeState = this.stateMananger.get("shape", {
+			type: circleState.get("force") ? "Circle" : "Oval",
+		});
 
-		const w = circleState.get("width");
-		const h = circleState.get("height");
+		const circle = new Circle(circleState.get("width"), circleState.get("mode"));
+		const oval = new Oval(
+			ovalState.get("width"),
+			ovalState.get("height"),
+			ovalState.get("mode"),
+		);
+		const generators: Record<string, { generator: GeneratorInterface2D; reset: () => void }> = {
+			Circle: {
+				generator: circle,
+				reset: () => {
+					circleState.set("width", 5);
+					circleState.set("height", 5);
+				},
+			},
+			Oval: {
+				generator: oval,
+				reset: () => {
+					ovalState.set("width", 5);
+					ovalState.set("height", 5);
+				},
+			},
+		};
 
-		const circle = new Circle(w, h, circleState.get("mode"), circleState.get("force"));
-		this.generator = circle;
-		this.generator.changeEmitter.add((e) => {
-			if (e.event === "force") {
-				this.renderControls();
-			}
+		circle.changeEmitter.add((state) => {
+			circleState.set("mode", state.mode);
+			circleState.set("width", state.width);
+			circleState.set("height", state.height);
+		});
+		oval.changeEmitter.add((state) => {
+			ovalState.set("mode", state.mode);
+			ovalState.set("width", state.width);
+			ovalState.set("height", state.height);
+		});
+
+		for (const [name, { generator }] of Object.entries(generators)) {
+			const option = document.createElement("option");
+			option.value = name;
+			option.innerText = name;
+			this.shapeControlElm.appendChild(option);
+			generator.changeEmitter.add(() => {
+				if (this.generator === generator) {
+					this.render();
+				}
+			});
+		}
+		this.shapeControlElm.value = generators[shapeState.get("type")]
+			? shapeState.get("type")
+			: "Circle";
+		this.generator = generators[this.shapeControlElm.value].generator;
+		this.shapeControlElm.addEventListener("change", () => {
+			this.generator = generators[this.shapeControlElm.value].generator;
+			shapeState.set("type", this.shapeControlElm.value);
+			this.renderControls();
 			this.render();
+			this.shapeControlElm.focus();
 		});
 		this.renderer.changeEmitter.add(() => {
 			this.render();
 		});
 
-		circle.changeEmitter.add((e) => {
-			circleState.set("mode", e.state.mode);
-			circleState.set("width", e.state.width);
-			circleState.set("height", e.state.height);
-			circleState.set("force", e.state.force);
-		});
+		const bounds = this.generator.getBounds();
+		const w = bounds.maxX - bounds.minX;
+		const h = bounds.maxY - bounds.minY;
 
 		if (w * h > 200 * 200) {
 			// @todo make it's own class/control
@@ -169,8 +222,7 @@ export class MainController {
 					this.renderControls();
 					this.render();
 				} else {
-					circleState.set("width", 5);
-					circleState.set("height", 5);
+					generators[this.shapeControlElm.value].reset();
 					window.location.reload();
 				}
 			});
@@ -229,7 +281,9 @@ export class MainController {
 
 		const controlProviders = [this.generator, this.renderer];
 
-		const controlGroups: { [key: string]: Control[] } = {};
+		const controlGroups: { [key: string]: Control[] } = {
+			Shape: [{ element: this.shapeControlElm, label: "Shape", group: "Shape" }],
+		};
 
 		for (const controlProvider of controlProviders) {
 			if (isControlAwareInterface(controlProvider)) {
