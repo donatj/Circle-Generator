@@ -1,5 +1,5 @@
 import { GeneratorInterface2D, Bounds } from "./GeneratorInterface2D";
-import { ControlAwareInterface, makeInputControl, Control } from "../Controller";
+import { GeneratorOption } from "./GeneratorOption";
 import { distance } from "../Math";
 import { EventEmitter } from "../EventEmitter";
 import { NeverError } from "../Errors";
@@ -48,38 +48,14 @@ export interface OvalState {
 	height: number;
 }
 
-export class Oval implements GeneratorInterface2D, ControlAwareInterface {
-	private modeControlElm = document.createElement("select");
-
+export class Oval implements GeneratorInterface2D {
 	public readonly changeEmitter = new EventEmitter<OvalState>();
-
-	private widthControl: Control<HTMLInputElement>;
-	private heightControl: Control<HTMLInputElement>;
 
 	constructor(
 		protected width: number,
 		protected height: number,
 		protected mode: OvalModes,
-	) {
-		for (const item of Object.keys(OvalModes)) {
-			const option = document.createElement("option");
-			option.innerText = item;
-			this.modeControlElm.appendChild(option);
-			option.selected = item === this.mode;
-		}
-
-		this.modeControlElm.addEventListener("change", () => {
-			this.mode = this.modeControlElm.value as OvalModes;
-			this.triggerChange();
-		});
-
-		this.widthControl = makeInputControl("Shape", "Width", "number", this.width, (value) => {
-			this.setDimensions(parseInt(value, 10), this.height);
-		});
-		this.heightControl = makeInputControl("Shape", "Height", "number", this.height, (value) => {
-			this.setDimensions(this.width, parseInt(value, 10));
-		});
-	}
+	) {}
 
 	protected setDimensions(width: number, height: number): void {
 		this.width = width;
@@ -91,12 +67,45 @@ export class Oval implements GeneratorInterface2D, ControlAwareInterface {
 		this.changeEmitter.trigger({ mode: this.mode, width: this.width, height: this.height });
 	}
 
-	protected getModeControl(): Control {
-		return { element: this.modeControlElm, label: "border", group: "Render" };
+	protected getModeOption(): GeneratorOption {
+		return {
+			type: "choice",
+			control: "select",
+			group: "Render",
+			label: "border",
+			value: this.mode,
+			choices: Object.values(OvalModes),
+			onChange: (value) => {
+				if (Object.values<string>(OvalModes).includes(value)) {
+					this.mode = value as OvalModes;
+					this.triggerChange();
+				}
+			},
+		};
 	}
 
-	public getControls(): Control[] {
-		return [this.widthControl, this.heightControl, this.getModeControl()];
+	public getOptions(): GeneratorOption[] {
+		return [
+			{
+				type: "number",
+				control: "input",
+				group: "Shape",
+				label: "Width",
+				value: this.width,
+				step: 1,
+				onChange: (value) => this.setDimensions(value, this.height),
+			},
+			{
+				type: "number",
+				control: "input",
+				group: "Shape",
+				label: "Height",
+				value: this.height,
+				step: 1,
+				onChange: (value) => this.setDimensions(this.width, value),
+			},
+			this.getModeOption(),
+		];
 	}
 
 	public getBounds(): Bounds {

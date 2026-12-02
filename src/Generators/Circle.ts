@@ -1,25 +1,24 @@
-import { Control, makeInputControl } from "../Controller";
+import { GeneratorOption } from "./GeneratorOption";
 import { Oval, OvalModes } from "./Oval";
 
 export class Circle extends Oval {
-	private diameterControl: Control<HTMLInputElement>;
-
 	constructor(diameter: number, mode: OvalModes) {
 		super(diameter, diameter, mode);
-		this.diameterControl = makeInputControl(
-			"Shape",
-			"Diameter",
-			"number",
-			diameter,
-			(value) => {
-				const size = parseInt(value, 10);
-				this.setDimensions(size, size);
-			},
-		);
 	}
 
-	public getControls(): Control[] {
-		return [this.diameterControl, this.getModeControl()];
+	public getOptions(): GeneratorOption[] {
+		return [
+			{
+				type: "number",
+				control: "input",
+				group: "Shape",
+				label: "Diameter",
+				value: this.width,
+				step: 1,
+				onChange: (value) => this.setDimensions(value, value),
+			},
+			this.getModeOption(),
+		];
 	}
 
 	public getDescription(): string {
