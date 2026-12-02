@@ -5,100 +5,25 @@ This notice may not be removed or altered from any source distribution.
 */
 
 import { GeneratorInterface2D } from "./Generators/GeneratorInterface2D";
+import { ControlsRenderer } from "./ControlsRenderer";
 import { SvgRenderer } from "./Renderers/SvgRenderer";
 import { RendererInterface } from "./Renderers/RendererInterface";
-import { Circle, CircleModes } from "./Generators/Circle";
+import { Circle } from "./Generators/Circle";
+import { Oval, OvalModes } from "./Generators/Oval";
+import { Polygon } from "./Generators/Polygon";
 import { StateHandler } from "./State";
-
-export interface Control<T extends HTMLElement = HTMLElement> {
-	element: T;
-	label: string | null;
-	group: string;
-}
-
-export interface ControlAwareInterface {
-	getControls(): Control[];
-}
-
-export function isControlAwareInterface(o: any): o is ControlAwareInterface {
-	return o && typeof o.getControls === "function";
-}
-
-export class InfoControl implements Control<HTMLOutputElement> {
-	public element: HTMLOutputElement = document.createElement("output");
-
-	constructor(
-		public group: string,
-		public label: string | null,
-	) {}
-
-	public setValue(value: string) {
-		this.element.value = value;
-	}
-}
-
-export function makeButtonControl(
-	group: string,
-	label: string | null,
-	text: string,
-	onClick: (e: MouseEvent) => void,
-): Control<HTMLButtonElement> {
-	const button = document.createElement("button");
-	button.innerText = text;
-
-	button.addEventListener("click", onClick);
-
-	return {
-		element: button,
-		label,
-		group,
-	};
-}
-
-export function makeInputControl(
-	group: string,
-	label: string | null,
-	type: string,
-	value: string | number,
-	onAlter: (val: string) => void,
-	attributes?: Partial<HTMLInputElement>,
-): Control<HTMLInputElement> {
-	const controlElm = document.createElement("input");
-
-	if (attributes) {
-		Object.assign(controlElm, attributes);
-	}
-
-	controlElm.type = type;
-	controlElm.value = `${value}`;
-
-	let timeout: ReturnType<typeof setTimeout>;
-	const handler = () => {
-		clearTimeout(timeout);
-		timeout = setTimeout(() => {
-			onAlter(controlElm.value);
-		}, 50);
-	};
-	controlElm.addEventListener("change", handler);
-	controlElm.addEventListener("keyup", handler);
-	controlElm.addEventListener("input", handler);
-
-	return {
-		label,
-		group,
-		element: controlElm,
-	};
-}
 
 export class MainController {
 	private stateMananger = new StateHandler();
 
 	private generator: GeneratorInterface2D;
 
+	private controlsRenderer: ControlsRenderer;
+
 	private renderer: RendererInterface;
 
 	constructor(
-		private controls: HTMLElement,
+		controls: HTMLElement,
 		private result: HTMLElement,
 	) {
 		const svgState = this.stateMananger.get("svgRenderer", {
@@ -112,30 +37,103 @@ export class MainController {
 		});
 
 		const circleState = this.stateMananger.get("circle", {
-			mode: CircleModes.thick,
+			mode: OvalModes.thick,
 			width: 13,
 			height: 13,
 			force: true,
 		});
-
-		const w = circleState.get("width");
-		const h = circleState.get("height");
-
-		const circle = new Circle(w, h, circleState.get("mode"), circleState.get("force"));
-		this.generator = circle;
-		this.generator.changeEmitter.add(() => {
-			this.render();
+		const ovalState = this.stateMananger.get("oval", {
+			mode: circleState.get("mode"),
+			width: circleState.get("width"),
+			height: circleState.get("height"),
 		});
+		const polygonState = this.stateMananger.get("polygon", {
+			sides: 3,
+			sideLength: 10,
+			rotation: 0,
+		});
+		const shapeState = this.stateMananger.get("shape", {
+			type: circleState.get("force") ? "Circle" : "Oval",
+		});
+
+		const circle = new Circle(circleState.get("width"), circleState.get("mode"));
+		const oval = new Oval(
+			ovalState.get("width"),
+			ovalState.get("height"),
+			ovalState.get("mode"),
+		);
+		const polygon = new Polygon(
+			polygonState.get("sides"),
+			polygonState.get("sideLength"),
+			polygonState.get("rotation"),
+		);
+		const generators: Record<string, { generator: GeneratorInterface2D; reset: () => void }> = {
+			Circle: {
+				generator: circle,
+				reset: () => {
+					circleState.set("width", 5);
+					circleState.set("height", 5);
+				},
+			},
+			Oval: {
+				generator: oval,
+				reset: () => {
+					ovalState.set("width", 5);
+					ovalState.set("height", 5);
+				},
+			},
+			Polygon: {
+				generator: polygon,
+				reset: () => polygonState.set("sideLength", 5),
+			},
+		};
+
+		circle.changeEmitter.add((state) => {
+			circleState.set("mode", state.mode);
+			circleState.set("width", state.width);
+			circleState.set("height", state.height);
+		});
+		oval.changeEmitter.add((state) => {
+			ovalState.set("mode", state.mode);
+			ovalState.set("width", state.width);
+			ovalState.set("height", state.height);
+		});
+		polygon.changeEmitter.add((state) => {
+			polygonState.set("sides", state.sides);
+			polygonState.set("sideLength", state.sideLength);
+			polygonState.set("rotation", state.rotation);
+		});
+
+		let selectedShape = generators[shapeState.get("type")] ? shapeState.get("type") : "Circle";
+		this.generator = generators[selectedShape].generator;
+		this.controlsRenderer = new ControlsRenderer(
+			controls,
+			Object.keys(generators),
+			selectedShape,
+			(shape) => {
+				selectedShape = shape;
+				this.generator = generators[shape].generator;
+				shapeState.set("type", shape);
+				this.controlsRenderer.render(this.generator, this.renderer);
+				this.render();
+			},
+		);
+
+		for (const { generator } of Object.values(generators)) {
+			generator.changeEmitter.add(() => {
+				if (this.generator === generator) {
+					this.controlsRenderer.updateOptions(generator);
+					this.render();
+				}
+			});
+		}
 		this.renderer.changeEmitter.add(() => {
 			this.render();
 		});
 
-		circle.changeEmitter.add((e) => {
-			circleState.set("mode", e.state.mode);
-			circleState.set("width", e.state.width);
-			circleState.set("height", e.state.height);
-			circleState.set("force", e.state.force);
-		});
+		const bounds = this.generator.getBounds();
+		const w = bounds.maxX - bounds.minX;
+		const h = bounds.maxY - bounds.minY;
 
 		if (w * h > 200 * 200) {
 			// @todo make it's own class/control
@@ -163,11 +161,10 @@ export class MainController {
 
 			dlg.addEventListener("close", () => {
 				if (dlg.returnValue === "yes") {
-					this.renderControls();
+					this.controlsRenderer.render(this.generator, this.renderer);
 					this.render();
 				} else {
-					circleState.set("width", 5);
-					circleState.set("height", 5);
+					generators[selectedShape].reset();
 					window.location.reload();
 				}
 			});
@@ -177,7 +174,7 @@ export class MainController {
 			return;
 		}
 
-		this.renderControls();
+		this.controlsRenderer.render(this.generator, this.renderer);
 		this.render();
 
 		this.makeResultDraggable();
@@ -219,50 +216,6 @@ export class MainController {
 
 		el.addEventListener("pointerup", endDrag);
 		el.addEventListener("pointercancel", endDrag);
-	}
-
-	private renderControls() {
-		this.controls.innerHTML = "";
-
-		const controlProviders = [this.generator, this.renderer];
-
-		const controlGroups: { [key: string]: Control[] } = {};
-
-		for (const controlProvider of controlProviders) {
-			if (isControlAwareInterface(controlProvider)) {
-				for (const c of controlProvider.getControls()) {
-					if (!controlGroups[c.group]) {
-						controlGroups[c.group] = [];
-					}
-
-					controlGroups[c.group].push(c);
-				}
-			}
-		}
-
-		for (const group in controlGroups) {
-			if (!controlGroups.hasOwnProperty(group)) {
-				continue;
-			}
-
-			const groupElm = document.createElement("fieldset");
-			const legend = document.createElement("legend");
-			legend.innerText = group;
-			groupElm.appendChild(legend);
-
-			for (const c of controlGroups[group]) {
-				const labelElm = document.createElement("label");
-				groupElm.appendChild(labelElm);
-
-				if (c.label) {
-					labelElm.innerText = c.label;
-				}
-
-				labelElm.appendChild(c.element);
-			}
-
-			this.controls.appendChild(groupElm);
-		}
 	}
 
 	private render() {

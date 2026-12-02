@@ -1,4 +1,5 @@
 import { EventEmitter } from "../EventEmitter";
+import { GeneratorOption } from "./GeneratorOption";
 
 export type Bounds = {
 	minX: number;
@@ -10,6 +11,8 @@ export type Bounds = {
 
 export interface GeneratorInterface2D {
 	readonly changeEmitter: EventEmitter<any | void>;
+
+	getOptions(): GeneratorOption[];
 
 	isFilled(x: number, y: number): boolean;
 	getBounds(): Bounds;
