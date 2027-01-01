@@ -6,6 +6,10 @@ updates:
       interval: quarterly
     open-pull-requests-limit: 4
     versioning-strategy: "increase"
+    groups:
+      oxc:
+        patterns:
+          - "ox*"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
